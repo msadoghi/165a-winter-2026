@@ -1,5 +1,6 @@
 from lstore.index import Index
 from lstore.page import Page
+from lstore import config
 from time import time
 
 INDIRECTION_COLUMN = 0
@@ -33,8 +34,8 @@ class Table:
         
         # Page range management
         self.page_ranges = []
-        self.records_per_page = 512  # 4096 bytes / 8 bytes (64-bit integer)
-        self.pages_per_range = 16    # Maximum base page sets per range
+        self.records_per_page = config.PAGE_CAPACITY
+        self.page_sets_per_range = config.PAGE_SETS_PER_RANGE
         
         # Initialize first page range
         self.initialize_new_page_range()
@@ -119,7 +120,7 @@ class Table:
             return (page_range_idx, page_set_idx, offset)
         
         # Page set is full but space in page range, create new page set
-        if len(page_range["base_pages"]) < self.pages_per_range:
+        if len(page_range["base_pages"]) < self.page_sets_per_range:
             # Create new base page set with page per column
             total_columns = 4 + self.num_columns
             new_page_set = []
