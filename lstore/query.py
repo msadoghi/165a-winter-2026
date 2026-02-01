@@ -21,7 +21,14 @@ class Query:
     # Return False if record doesn't exist or is locked due to 2PL
     """
     def delete(self, primary_key):
-        pass
+        location = self.table.index.locate(self.table.key, primary_key)
+        if location == False:
+            return False
+        new_record = self.table.delete(location)
+        if new_record is None:
+            return False
+        return True
+        
     
     
     """
@@ -31,7 +38,13 @@ class Query:
     """
     def insert(self, *columns):
         schema_encoding = '0' * self.table.num_columns
-        pass
+        if len(columns) != self.table.num_columns:
+            return False
+        new_rec = self.table.insert(list(columns))
+        if new_rec is None:
+            return False
+        return True
+        
 
     
     """
@@ -44,7 +57,21 @@ class Query:
     # Assume that select will never be called on a key that doesn't exist
     """
     def select(self, search_key, search_key_index, projected_columns_index):
-        pass
+        values = list()
+        location = self.table.index.locate(search_key_index, search_key)
+        if location == False:
+            return False
+        for rid in location:
+            rec = self.table.page_directory.get(rid)
+            projected_columns = []
+            for i in range(len(rec.columns)):
+                if projected_columns_index[i] == 1:
+                    projected_columns.append(rec.columns[i])
+                else:
+                     projected_columns.append(None)
+            projected_record = Record(rec.rid, rec.key, projected_columns)
+            values.append(projected_record)
+        return values
 
     
     """
@@ -67,7 +94,24 @@ class Query:
     # Returns False if no records exist with given key or if the target record cannot be accessed due to 2PL locking
     """
     def update(self, primary_key, *columns):
-        pass
+        schema_encoding = ''
+        if len(columns) != self.table.num_columns:
+            return False
+        location = self.table.index.locate(self.table.key, primary_key)
+        if location == False:
+            return False
+        #may modify checking if location exists based on index.locate() implementation
+        rec = self.table.page_directory.get(location)
+        for col in range(len(columns)):
+            if columns[col] is not None:
+                rec.columns[col] = columns[col]
+                schema_encoding += '1'
+            else:
+                schema_encoding += '0'
+        return True
+        
+        
+        
 
     
     """
@@ -79,7 +123,14 @@ class Query:
     # Returns False if no record exists in the given range
     """
     def sum(self, start_range, end_range, aggregate_column_index):
-        pass
+        locations = self.table.index.locate_range(start_range, end_range, self.table.key)
+        if locations == False or []:
+            return False
+        total = 0
+        for rid in locations:
+            rec = self.table.page_directory.get(rid)
+            total += rec.columns[aggregate_column_index]
+        return total
 
     
     """
