@@ -251,6 +251,10 @@ class Table:
         # Get base page set
         page_range = self.page_ranges[base_page_range_idx]
         base_page_set = page_range["base_pages"][base_page_set_idx]
+
+        # If record has been logically deleted, disallow update
+        if base_page_set[RID_COLUMN].read(base_offset) == -1:
+            return False
         
         # Read current base record indirection
         current_indirection = base_page_set[INDIRECTION_COLUMN].read(base_offset)
@@ -298,6 +302,31 @@ class Table:
         
         return True
 
+    def delete_record(self, rid):
+        """
+        Mark base record as deleted
+        """
+        location = self.get_record_location(rid)
+        if not location or location["page_type"] != "base":
+            return False
+
+        page_range_idx = location["page_range"]
+        page_set_idx = location["page_index"]
+        offset = location["offset"]
+
+        page_range = self.page_ranges[page_range_idx]
+        base_page_set = page_range["base_pages"][page_set_idx]
+
+        # Check if already deleted
+        if base_page_set[RID_COLUMN].read(offset) == -1:
+            return False
+
+        # Mark as deleted and clear indirection
+        base_page_set[RID_COLUMN].update(offset, -1)
+        base_page_set[INDIRECTION_COLUMN].update(offset, 0)
+
+        return True
+
     def read_record(self, rid):
         """
         Read the latest version of a record by walking the indirection chain
@@ -313,6 +342,10 @@ class Table:
         
         page_range = self.page_ranges[page_range_idx]
         base_page_set = page_range["base_pages"][page_set_idx]
+
+        # Check if record is deleted
+        if base_page_set[RID_COLUMN].read(offset) == -1:
+            return None
         
         # Read base record columns
         result = []
