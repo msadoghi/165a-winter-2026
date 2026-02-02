@@ -4,7 +4,7 @@ class Page:
 
     def __init__(self):
         """
-        Page Size: 4096 bytes (from config.PAGE_SIZE)
+        Page Size: 4096 bytes
         Record Size: 8 bytes (from config.RECORD_SIZE)
         Capacity: 512 records per page (from config.PAGE_CAPACITY)
         """

@@ -100,7 +100,7 @@ class Table:
         
         # Return index of new page range
         return len(self.page_ranges) - 1
-
+    
     def get_or_create_base_page_set(self):
         """
         Get the latest base page set, if full create new page
@@ -141,15 +141,43 @@ class Table:
         offset = 0
         return (new_range_idx, page_set_idx, offset)
 
-    def get_page_set(self, page_range_idx, page_type, page_set_idx):
+    def get_or_create_tail_page_set(self, page_range_idx):
         """
-        Get specific page set
+        Get the latest tail page set, or create one if needed
         """
         page_range = self.page_ranges[page_range_idx]
-        pages_key = page_type + "_pages"
-        return page_range[pages_key][page_set_idx]
+        
+        # Check if tail page sets exist in page range
+        if not page_range["tail_pages"]:
+            # Create tail page set
+            total_columns = 4 + self.num_columns
+            new_tail_page_set = []
+            for _ in range(total_columns):
+                new_tail_page_set.append(Page())
+            
+            page_range["tail_pages"].append(new_tail_page_set)
+            return (page_range_idx, 0, 0)
+        
+        # Get tail page set
+        tail_set_idx = len(page_range["tail_pages"]) - 1
+        tail_set = page_range["tail_pages"][tail_set_idx]
+        
+        # Check if tail page set has capacity
+        if tail_set[0].has_capacity():
+            offset = tail_set[0].num_records
+            return (page_range_idx, tail_set_idx, offset)
+        
+        # No capacity, create new tail page set
+        total_columns = 4 + self.num_columns
+        new_tail_page_set = []
+        for _ in range(total_columns):
+            new_tail_page_set.append(Page())
+        
+        page_range["tail_pages"].append(new_tail_page_set)
+        new_tail_set_idx = len(page_range["tail_pages"]) - 1
+        return (page_range_idx, new_tail_set_idx, 0)
 
-    def write_to_page_set(self, page_set, indirection, rid, timestamp, schema, columns):
+    def write_to_page_set(self, page_set, indirection, rid, timestamp, schema, columns, is_tail=False):
         """
         Write a complete record to a page set
         """
@@ -161,7 +189,11 @@ class Table:
         
         # Write user columns
         for i, value in enumerate(columns):
-            page_set[4 + i].write(value)
+            # Handle tail record no change
+            if is_tail and value is None:
+                page_set[4 + i].write(0)
+            else:
+                page_set[4 + i].write(value)
 
     def insert_base_record(self, columns):
         """
@@ -202,6 +234,146 @@ class Table:
         page_range["num_records"] += 1
         
         return rid
+
+    def update_record(self, rid, columns):
+        """
+        Update an existing record by creating a tail record
+        """
+        # Get base record location
+        location = self.get_record_location(rid)
+        if not location or location["page_type"] != "base":
+            return False
+        
+        base_page_range_idx = location["page_range"]
+        base_page_set_idx = location["page_index"]
+        base_offset = location["offset"]
+        
+        # Get base page set
+        page_range = self.page_ranges[base_page_range_idx]
+        base_page_set = page_range["base_pages"][base_page_set_idx]
+        
+        # Read current base record indirection
+        current_indirection = base_page_set[INDIRECTION_COLUMN].read(base_offset)
+        
+        # Calculate schema encoding bitmask
+        schema_encoding = 0
+        tail_columns = []
+        
+        for i, value in enumerate(columns):
+            if value is not None:
+                # Bitwise encoding for updated columns
+                schema_encoding |= (1 << i)
+                tail_columns.append(value)
+            else:
+                tail_columns.append(None)
+        
+        # If no columns are updated
+        if schema_encoding == 0:
+            return False
+        
+        # Get or create tail page set
+        tail_page_range_idx, tail_page_set_idx, tail_offset = self.get_or_create_tail_page_set(base_page_range_idx)
+        tail_page_set = page_range["tail_pages"][tail_page_set_idx]
+        
+        # Write tail record
+        timestamp = int(time())
+        self.write_to_page_set(
+            tail_page_set,
+            indirection = current_indirection,  # Point to old tail
+            rid = rid,                          # Same RID as base
+            timestamp = timestamp,
+            schema = schema_encoding,           # Bitmask of updated columns
+            columns = tail_columns,
+            is_tail = True
+        )
+        
+        # Allocate new RID for the tail record
+        tail_rid = self.next_rid()
+        
+        # Update base record's indirection column
+        base_page_set[INDIRECTION_COLUMN].update(base_offset, tail_rid)
+        
+        # Add tail record to page directory
+        self.add_record_location(tail_rid, tail_page_range_idx, "tail", tail_page_set_idx, tail_offset)
+        
+        return True
+
+    def read_record(self, rid):
+        """
+        Read the latest version of a record by walking the indirection chain
+        """
+        # Get base record location
+        location = self.get_record_location(rid)
+        if not location or location["page_type"] != "base":
+            return None
+        
+        page_range_idx = location["page_range"]
+        page_set_idx = location["page_index"]
+        offset = location["offset"]
+        
+        page_range = self.page_ranges[page_range_idx]
+        base_page_set = page_range["base_pages"][page_set_idx]
+        
+        # Read base record columns
+        result = []
+        total_columns = 4 + self.num_columns
+        
+        for col_idx in range(total_columns):
+            value = base_page_set[col_idx].read(offset)
+            result.append(value)
+        
+        # Walk indirection chain
+        current_indirection = result[INDIRECTION_COLUMN]
+        first_tail = True
+        merged_schema = 0
+        
+        while current_indirection != 0:
+            # Get tail record location
+            tail_location = self.get_record_location(current_indirection)
+            if not tail_location or tail_location["page_type"] != "tail":
+                break
+            
+            tail_page_range_idx = tail_location["page_range"]
+            tail_page_set_idx = tail_location["page_index"]
+            tail_offset = tail_location["offset"]
+            
+            page_range = self.page_ranges[tail_page_range_idx]
+            tail_page_set = page_range["tail_pages"][tail_page_set_idx]
+            
+            # Read schema encoding for updated columns
+            schema_encoding = tail_page_set[SCHEMA_ENCODING_COLUMN].read(tail_offset)
+            
+            # Track all columns updated
+            merged_schema |= schema_encoding
+            
+            # Iterate over all columns
+            for col_idx in range(total_columns):
+                if col_idx == INDIRECTION_COLUMN:
+                    # Update indirection to keep walking
+                    current_indirection = tail_page_set[col_idx].read(tail_offset)
+                elif col_idx == RID_COLUMN:
+                    # Skip RID column
+                    continue
+                elif col_idx == TIMESTAMP_COLUMN:
+                    # Only update timestamp from first/newest tail
+                    if first_tail:
+                        result[col_idx] = tail_page_set[col_idx].read(tail_offset)
+                elif col_idx == SCHEMA_ENCODING_COLUMN:
+                    # Set updated schema at end
+                    continue
+                else:
+                    # Update user columns if schema indicates
+                    user_col_idx = col_idx - 4
+                    if schema_encoding & (1 << user_col_idx):
+                        value = tail_page_set[col_idx].read(tail_offset)
+                        result[col_idx] = value
+            
+            first_tail = False
+        
+        # Set the fully updated schema
+        result[SCHEMA_ENCODING_COLUMN] = merged_schema
+        
+        return result
 
     def __merge(self):
         print("merge is happening")
