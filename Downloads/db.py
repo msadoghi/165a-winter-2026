@@ -7,7 +7,15 @@ database operations include:
 - Startup and shutdown logic
 """
 
-from typing import Dict, Optional
+from typing import Dict, Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from table import Table
+else:
+    try:
+        from table import Table
+    except ImportError:
+        Table = None
 
 
 class Database:
@@ -20,7 +28,7 @@ class Database:
     
     def __init__(self):
         """Initialize the database with an empty table registry."""
-        self.tables: Dict[str, object] = {}  # Maps table name -> Table object
+        self.tables: Dict[str, 'Table'] = {}  # Maps table name -> Table object
         self._initialized = False
     
     def create(self, name: str, num_columns: int, key_column_index: int) -> bool:
@@ -52,15 +60,12 @@ class Database:
         if name in self.tables:
             return False
         
-        # Import Table class (assuming it exists in table.py)
-        try:
-            from table import Table
-        except ImportError:
-            # If table.py doesn't exist yet, create a placeholder
-            # This allows db.py to be created before table.py
+        # Ensure Table class is available
+        if Table is None:
             raise ImportError("table.py must be implemented before using Database.create()")
         
         # Create new table instance
+        # Note: table.py uses 'key' parameter name, but it's the same as key_column_index
         table = Table(name, num_columns, key_column_index)
         self.tables[name] = table
         
@@ -87,7 +92,7 @@ class Database:
         
         return True
     
-    def get_table(self, name: str) -> Optional[object]:
+    def get_table(self, name: str) -> Optional['Table']:
         """
         Get a table by name.
         
@@ -187,7 +192,7 @@ def drop(name: str) -> bool:
     return db.drop(name)
 
 
-def get_table(name: str) -> Optional[object]:
+def get_table(name: str) -> Optional['Table']:
     """
     Get a table by name from the global database instance.
     
