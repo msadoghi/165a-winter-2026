@@ -30,8 +30,13 @@ class Query:
     # Returns False if insert fails for whatever reason
     """
     def insert(self, *columns):
-        schema_encoding = '0' * self.table.num_columns
-        pass
+        try:
+            rid = self.table.insert_base_record(columns)
+            if rid is not None:
+                return True
+            return False
+        except:
+            return False
 
     
     """
