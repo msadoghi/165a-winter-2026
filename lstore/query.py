@@ -44,6 +44,20 @@ class Query:
     # Return False if record doesn't exist or is locked due to 2PL
     """
     def delete(self, primary_key):
+        try:
+            rids = self.locate_rids(self.table.keys, primary_key)
+
+            if not rids:
+                return False
+
+            rid = rids[0]
+
+            res = self.table.delete_record(rid)
+
+            return res
+        
+        except Exception:
+            return False
         pass
     
     
