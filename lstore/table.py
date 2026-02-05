@@ -327,9 +327,9 @@ class Table:
 
         return True
 
-    def read_record(self, rid):
+    def read_record(self, rid, relative_version=0):
         """
-        Read the latest version of a record by walking the indirection chain
+        Read a record by walking the indirection chain
         """
         # Get base record location
         location = self.get_record_location(rid)
@@ -355,8 +355,9 @@ class Table:
             value = base_page_set[col_idx].read(offset)
             result.append(value)
         
-        # Walk indirection chain
+        # Walk indirection chain with versioning support
         current_indirection = result[INDIRECTION_COLUMN]
+        version_num = 0
         first_tail = True
         merged_schema = 0
         
@@ -372,6 +373,12 @@ class Table:
             
             page_range = self.page_ranges[tail_page_range_idx]
             tail_page_set = page_range["tail_pages"][tail_page_set_idx]
+            
+            # Skip this tail record until desired version reached
+            if version_num < relative_version * -1:
+                version_num += 1
+                current_indirection = tail_page_set[INDIRECTION_COLUMN].read(tail_offset)
+                continue
             
             # Read schema encoding for updated columns
             schema_encoding = tail_page_set[SCHEMA_ENCODING_COLUMN].read(tail_offset)
@@ -402,6 +409,7 @@ class Table:
                         result[col_idx] = value
             
             first_tail = False
+            version_num += 1
         
         # Set the fully updated schema
         result[SCHEMA_ENCODING_COLUMN] = merged_schema
