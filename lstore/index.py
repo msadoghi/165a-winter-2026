@@ -39,24 +39,38 @@ class Index:
         
         location= []
         for pair in index_dict.items():
-            value = pair(0)
-            rid_set = pair(1)
+            value = pair[0]
+            rid_set = pair[1]
             if value <= end:
                 if value >= begin:
                     for rid in rid_set:
                         location.append(rid)
         return location
     
-    def update_index(self, rid, column):
+    def add_to_index(self, rid, column_list):
         for col in range(len(self.indices)):
             index_dict = self.indices[col]
             if index_dict is None:
                 continue
-            value = column[col]
+            value = column_list[col]
             if value not in index_dict:
                 index_dict[value] = {rid}
             else:
                 index_dict[value].add(rid)
+
+    def remove_from_index(self, rid, column_list):
+        for col in range(len(self.indices)):
+            index_dict = self.indices[col]
+            if index_dict is None:
+                continue
+            value = column_list[col]
+            if value not in index_dict:
+                continue
+            else:
+                index_dict[value].discard(rid)
+            if len(index_dict[value])==0:
+                del index_dict[value]
+
 
 
 
