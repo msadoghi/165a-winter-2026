@@ -13,6 +13,29 @@ class Query:
         self.table = table
         pass
 
+        """
+    # Find RIDs for a value on a column
+    """
+    def locate_rids(self, column_index, value):
+        # TODO: Use index to find RIDs
+        # Linear Scan
+        rids = []
+        for page_range in self.table.page_ranges:
+            for base_page_set in page_range["base_pages"]:
+                key_page = base_page_set[4 + column_index]
+                rid_page = base_page_set[1]
+                
+                # For each record
+                for offset in range(key_page.num_records):
+                    # Check for matching value
+                    if key_page.read(offset) == value:
+                        # Read RID
+                        rid = rid_page.read(offset)
+                        # Don't add deleted records
+                        if rid != -1:
+                            rids.append(rid)
+        return rids
+
     
     """
     # internal Method
@@ -67,7 +90,29 @@ class Query:
     # Returns False if no records exist with given key or if the target record cannot be accessed due to 2PL locking
     """
     def update(self, primary_key, *columns):
-        pass
+
+        try:
+            if all(col is None for col in columns):
+                return False
+            
+            if len(columns) != self.table.num_columns:
+                return False
+            
+            col_lst = list(columns)
+
+            rids = self.locate_rids(self.table.key, primary_key)
+
+            if not rids:
+                return False
+
+            rid = rids[0]
+            res = self.table.update_record(rid, col_lst)
+
+            return res
+
+        except Exception:
+            return False
+        
 
     
     """
