@@ -117,4 +117,5 @@ class Index:
     """
 
     def drop_index(self, column_number):
-        pass
+        if self.indices[column_number] is not None:
+            self.indice[column_number]= None
