@@ -47,6 +47,7 @@ class Index:
                         location.append(rid)
         return location
     
+    #add to index when new entry added
     def add_to_index(self, rid, column_list):
         for col in range(len(self.indices)):
             index_dict = self.indices[col]
@@ -57,7 +58,7 @@ class Index:
                 index_dict[value] = {rid}
             else:
                 index_dict[value].add(rid)
-
+    #remove from index when old entry remove
     def remove_from_index(self, rid, column_list):
         for col in range(len(self.indices)):
             index_dict = self.indices[col]
@@ -70,6 +71,31 @@ class Index:
                 index_dict[value].discard(rid)
             if len(index_dict[value])==0:
                 del index_dict[value]
+
+    def update_existed_index(self,rid,old_column_list,new_column_list):
+        for col in range(len(self.indices)):
+            index_dict = self.indices[col]
+            if index_dict is None:
+                continue
+            old_value = old_column_list[col]
+            new_value = new_column_list[col]
+            if old_value == new_value:
+                continue
+            if old_value not in index_dict:
+                if new_value not in index_dict:
+                    index_dict[new_value] = {rid}
+                else:
+                    index_dict[new_value].add(rid)
+            else:
+                index_dict[old_value].discard(rid)
+                if len(index_dict[old_value])==0:
+                    del index_dict[old_value]
+                if new_value not in index_dict:
+                    index_dict[new_value] = {rid}
+                else:
+                    index_dict[new_value].add(rid)
+                
+
 
 
 
