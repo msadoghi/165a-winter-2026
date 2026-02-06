@@ -190,7 +190,40 @@ class Query:
     # Assume that select will never be called on a key that doesn't exist
     """
     def select_version(self, search_key, search_key_index, projected_columns_index, relative_version):
-        pass
+        try:
+            # Find matching RIDs
+            rids = self.locate_rids(search_key_index, search_key)
+            if not rids:
+                return []
+            
+            records = []
+            for rid in rids:
+                # Read the record data of the specified version
+                record_data = self.table.read_record(rid, relative_version)
+                if record_data is None:
+                    continue
+                
+                # Extract user columns
+                user_columns = record_data[4:]
+                
+                # Only keep projected columns
+                projected = []
+                for i, flag in enumerate(projected_columns_index):
+                    if flag == 1:
+                        projected.append(user_columns[i])
+                    else:
+                        projected.append(None)
+                
+                # Create Record (RID, primary key, projected columns)
+                primary_key = user_columns[self.table.key]
+                records.append(Record(rid, primary_key, projected))
+            
+            # Return list of Record objects
+            return records
+        
+        except Exception:
+            return False
+
 
     
     """
@@ -291,7 +324,34 @@ class Query:
     # Returns False if no record exists in the given range
     """
     def sum_version(self, start_range, end_range, aggregate_column_index, relative_version):
-        pass
+        try:
+            # Find matching RIDs in range
+            rids = self.locate_rids_range(self.table.key, start_range, end_range)
+            if not rids:
+                return False
+            
+            # Initialize total sum
+            total_sum = 0
+
+            # Iterate through all matching RIDs
+            for rid in rids:
+                # Read the record data at the specified version
+                record_data = self.table.read_record(rid, relative_version)
+                if record_data is None:
+                    continue
+                
+                # Extract the column's value
+                col_value = record_data[4 + aggregate_column_index]
+                
+                # Add value to total sum
+                total_sum += col_value
+            
+            # Return the total sum
+            return total_sum
+        
+        except Exception:
+            return False
+
 
     
     """
