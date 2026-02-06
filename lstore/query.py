@@ -56,7 +56,7 @@ class Query:
         key_val = columns[key_col]
         if self.table.index.indices[key_col] is None:
             self.table.index.indices[key_col] = {}
-        # if the key column is not indexed, we create an index for it and add the new record to indices
+        # if the key column is not indexed, we create an index for it
 
         idx = self.table.index.indices[key_col]
         idx.setdefault(key_val, []).append(new_rid) #inserts new record into indices
@@ -127,7 +127,7 @@ class Query:
                 if columns[col] is not None:
                     if self.table.index.indices[col] is None:
                         self.table.index.indices[col] = {} 
-                        # if the column is not indexed, we create an index for it and add the record to indices as a dictionary
+                        # if the column is not indexed, we create an index for it
 
                     idx = self.table.index.indices[col]
                     old = idx.get(rec.columns[col])
@@ -159,10 +159,12 @@ class Query:
         locations = self.table.index.locate_range(start_range, end_range, self.table.key)
         if locations == []: return False
         total = 0
+        #finds all the rids in range and sets a total to 0 for summation
         for rid in locations:
             rec = self.table.page_directory.get(rid)
             if rec is None: continue
             total += rec.columns[aggregate_column_index]
+            #iterates through each record and adds the value of the desired column to total
         return total
 
     
