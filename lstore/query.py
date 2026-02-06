@@ -13,12 +13,16 @@ class Query:
         self.table = table
         pass
 
-        """
+    
+    """
     # Find RIDs for a value on a column
     """
     def locate_rids(self, column_index, value):
-        # TODO: Use index to find RIDs
-        # Linear Scan
+        index_dict = self.table.index.indices[column_index]
+        if index_dict is not None:
+            return self.table.index.locate(column_index, value)
+
+        # Linear Scan (fallback when no index exists)
         rids = []
         for page_range in self.table.page_ranges:
             for base_page_set in page_range["base_pages"]:
@@ -38,27 +42,65 @@ class Query:
 
     
     """
+    # Find RIDs for values in a range on a column
+    """
+    def locate_rids_range(self, column_index, start_range, end_range):
+        index_dict = self.table.index.indices[column_index]
+        if index_dict is not None:
+            return self.table.index.locate_range(start_range, end_range, column_index)
+
+        # Linear Scan (fallback when no index exists)
+        rids = []
+        for page_range in self.table.page_ranges:
+            for base_page_set in page_range["base_pages"]:
+                key_page = base_page_set[4 + column_index]
+                rid_page = base_page_set[1]
+                
+                # For each record
+                for offset in range(key_page.num_records):
+                    # Check value in range
+                    key_val = key_page.read(offset)
+                    if start_range <= key_val <= end_range:
+                        # Read RID
+                        rid = rid_page.read(offset)
+                        # Don't add deleted records
+                        if rid != -1:
+                            rids.append(rid)
+        return rids
+
+    
+    """
     # internal Method
-    # Read a record with specified RID
+    # Delete a record with specified primary key
     # Returns True upon succesful deletion
     # Return False if record doesn't exist or is locked due to 2PL
     """
     def delete(self, primary_key):
         try:
-            rids = self.locate_rids(self.table.keys, primary_key)
-
+            # Find RID using primary key
+            rids = self.locate_rids(self.table.key, primary_key)
+            
+            # If no RID found, record doesn't exist
             if not rids:
                 return False
-
+            
+            # Delete the first matching record (primary key should be unique)
             rid = rids[0]
+            record_data = self.table.read_record(rid)
+            if record_data is None:
+                return False
 
-            res = self.table.delete_record(rid)
+            user_columns = record_data[4:]
+            self.table.index.remove_from_index(rid, user_columns)
 
-            return res
+            result = self.table.delete_record(rid)
+            
+    
+            return result
         
-        except Exception:
+        except Exception as e:
+            # Return False on any exception
             return False
-        pass
     
     
     """
@@ -68,14 +110,27 @@ class Query:
     """
     def insert(self, *columns):
         try:
+            # Validate that we have the correct number of columns
             if len(columns) != self.table.num_columns:
                 return False
             
-            rid = self.table.insert_base_record(columns)
+            # Convert tuple to list
+            columns_list = list(columns)
+            
+            # Insert base record into table and get RID
+            rid = self.table.insert_base_record(columns_list)
+            
+            # Check if insertion was successful
             if rid is None:
                 return False
+            
+            # Update index
+            self.table.index.add_to_index(rid, columns_list)
+            
             return True
-        except:
+        
+        except Exception as e:
+            # Return False on any exception
             return False
 
     
@@ -89,7 +144,39 @@ class Query:
     # Assume that select will never be called on a key that doesn't exist
     """
     def select(self, search_key, search_key_index, projected_columns_index):
-        pass
+        try:
+            # Find matching RIDs
+            rids = self.locate_rids(search_key_index, search_key)
+            if not rids:
+                return []
+            
+            records = []
+            for rid in rids:
+                # Read the record data
+                record_data = self.table.read_record(rid)
+                if record_data is None:
+                    continue
+                
+                # Extract user columns
+                user_columns = record_data[4:]
+                
+                # Only keep projected columns
+                projected = []
+                for i, flag in enumerate(projected_columns_index):
+                    if flag == 1:
+                        projected.append(user_columns[i])
+                    else:
+                        projected.append(None)
+                
+                # Create Record (RID, primary key, projected columns)
+                primary_key = user_columns[self.table.key]
+                records.append(Record(rid, primary_key, projected))
+            
+            # Return list of Record objects
+            return records
+        
+        except Exception:
+            return False
 
     
     """
@@ -112,29 +199,48 @@ class Query:
     # Returns False if no records exist with given key or if the target record cannot be accessed due to 2PL locking
     """
     def update(self, primary_key, *columns):
-
         try:
+            # Check if a change was actually made 
             if all(col is None for col in columns):
                 return False
-            
+
+            # Validate that we have the correct number of columns
             if len(columns) != self.table.num_columns:
                 return False
             
-            col_lst = list(columns)
-
+            # Convert tuple to list
+            columns_list = list(columns)
+            
+            # Find matching RIDs
             rids = self.locate_rids(self.table.key, primary_key)
-
             if not rids:
                 return False
-
+            
+            # Update the first matching record (primary key should be unique)
             rid = rids[0]
-            res = self.table.update_record(rid, col_lst)
+            old_record = self.table.read_record(rid)
+            if old_record is None:
+                return False
+            old_user_columns = old_record[4:]
 
-            return res
+            # Build new user columns using provided updates
+            new_user_columns = old_user_columns[:]
+            for i, value in enumerate(columns_list):
+                if value is not None:
+                    new_user_columns[i] = value
 
+            result = self.table.update_record(rid, columns_list)
+            if not result:
+                return False
+
+            # Update index entries to reflect latest values
+            self.table.index.remove_from_index(rid, old_user_columns)
+            self.table.index.add_to_index(rid, new_user_columns)
+
+            return True
+        
         except Exception:
             return False
-        
 
     
     """
@@ -146,7 +252,33 @@ class Query:
     # Returns False if no record exists in the given range
     """
     def sum(self, start_range, end_range, aggregate_column_index):
-        pass
+        try:
+            # Find matching RIDs in range
+            rids = self.locate_rids_range(self.table.key, start_range, end_range)
+            if not rids:
+                return False
+            
+            # Initialize total sum
+            total_sum = 0
+
+            # Iterate through all matching RIDs
+            for rid in rids:
+                # Read the record data
+                record_data = self.table.read_record(rid)
+                if record_data is None:
+                    continue
+                
+                # Extract the column's value
+                col_value = record_data[4 + aggregate_column_index]
+                
+                # Add value to total sum
+                total_sum += col_value
+            
+            # Return the total sum
+            return total_sum
+        
+        except Exception:
+            return False
 
     
     """
@@ -174,7 +306,7 @@ class Query:
         r = self.select(key, self.table.key, [1] * self.table.num_columns)[0]
         if r is not False:
             updated_columns = [None] * self.table.num_columns
-            updated_columns[column] = r[column] + 1
+            updated_columns[column] = r.columns[column] + 1
             u = self.update(key, *updated_columns)
             return u
         return False
