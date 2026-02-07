@@ -67,7 +67,7 @@ class Table:
         print("merge is happening")
         pass
     
-    # return a new unique RID: base RID starts with 'b', tail RID starts with 't'
+    # return a new unique RID: base RID starts with '1', tail RID starts with '2'
     def get_unique_rid(self, base=False):
         if base:
             self.rid_count[0] += 1
