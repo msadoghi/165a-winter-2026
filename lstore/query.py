@@ -90,12 +90,14 @@ class Query:
             if record_data is None:
                 return False
 
-            user_columns = record_data[4:]
-            self.table.index.remove_from_index(rid, user_columns)
-
-            result = self.table.delete_record(rid)
+            user_columns = record_data[4:] # ehsaan: added some handling and fixed the order.
             
-    
+            result = self.table.delete_record(rid)
+            if not result:
+                return False
+
+            self.table.index.remove_from_index(rid, user_columns)
+            
             return result
         
         except Exception as e:
@@ -144,6 +146,8 @@ class Query:
     # Assume that select will never be called on a key that doesn't exist
     """
     def select(self, search_key, search_key_index, projected_columns_index):
+        if len(projected_columns_index) != self.table.num_columns: # ehsaan: some handling
+            return False
         try:
             # Find matching RIDs
             rids = self.locate_rids(search_key_index, search_key)
@@ -190,6 +194,8 @@ class Query:
     # Assume that select will never be called on a key that doesn't exist
     """
     def select_version(self, search_key, search_key_index, projected_columns_index, relative_version):
+        if len(projected_columns_index) != self.table.num_columns: # ehsaan: some handling
+            return False
         try:
             # Find matching RIDs
             rids = self.locate_rids(search_key_index, search_key)
