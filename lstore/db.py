@@ -45,4 +45,4 @@ class Database():
     def get_table(self, name):
       for table in self.tables:
             if table.name == name:
-                return
+                return table
