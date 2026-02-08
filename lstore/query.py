@@ -11,7 +11,6 @@ class Query:
     """
     def __init__(self, table):
         self.table = table
-        pass
 
     
     """
@@ -21,7 +20,23 @@ class Query:
     # Return False if record doesn't exist or is locked due to 2PL
     """
     def delete(self, primary_key):
-        pass
+        location = self.table.index.locate(self.table.key, primary_key)
+        if location == []: return False
+        rec = self.table.page_directory.get(location[0])
+        if rec is None: return False #finds record in page directory, if not found return False
+
+        idx = self.table.index.indices[self.table.key]
+        val = rec.columns[self.table.key]
+        lst = idx.get(val) #getting access to indices to remove record from there as well
+
+        if lst:
+            try: lst.remove(location[0])
+            except ValueError: pass
+            if not lst: del idx[val] #completely removes record from indices
+        self.table.page_directory[location[0]] = None #removes record from page directory
+        return True
+        
+        
     
     
     """
@@ -30,8 +45,23 @@ class Query:
     # Returns False if insert fails for whatever reason
     """
     def insert(self, *columns):
-        schema_encoding = '0' * self.table.num_columns
-        pass
+        schema_encoding = '0' * self.table.num_columns #not using schema for now
+        if len(columns) != self.table.num_columns: return False
+        try: new_rid = self.table.insert(list(columns))
+        except Exception as e:
+            print("Insert failed:", e)
+            return False #checks if insert fails, if it does return False
+        
+        key_col = self.table.key
+        key_val = columns[key_col]
+        if self.table.index.indices[key_col] is None:
+            self.table.index.indices[key_col] = {}
+        # if the key column is not indexed, we create an index for it
+
+        idx = self.table.index.indices[key_col]
+        idx.setdefault(key_val, []).append(new_rid) #inserts new record into indices
+        return True
+        
 
     
     """
@@ -44,7 +74,25 @@ class Query:
     # Assume that select will never be called on a key that doesn't exist
     """
     def select(self, search_key, search_key_index, projected_columns_index):
-        pass
+        if len(projected_columns_index) != self.table.num_columns: return False
+        values = list() #list to hold the records with projected columns
+        locations = self.table.index.locate(search_key_index, search_key)
+        if locations == []: return False #checks if locate function returns an empty list, if it does return False
+
+        for rid in locations:
+            rec = self.table.page_directory.get(rid)
+            if rec is None: continue
+            projected_columns = []
+            #sets an iteration if there is more than one record and retrieves rid from page directory
+
+            for i in range(len(rec.columns)):
+                if projected_columns_index[i] == 1: projected_columns.append(rec.columns[i])
+                else: projected_columns.append(None)
+                #appends desired columns' values to projected_columns list, if column is not desired appends None
+
+            projected_record = Record(rec.rid, rec.key, projected_columns)
+            values.append(projected_record) #creates a new record with projected columns and adds to values
+        return values
 
     
     """
@@ -67,7 +115,36 @@ class Query:
     # Returns False if no records exist with given key or if the target record cannot be accessed due to 2PL locking
     """
     def update(self, primary_key, *columns):
-        pass
+        schema_encoding = '' #schema is not being used for now
+        if len(columns) != self.table.num_columns: return False
+        location = self.table.index.locate(self.table.key, primary_key)
+        if location == []: return False #checks if locate function returns an empty list, if it does return False
+
+        for rid in location:
+            rec = self.table.page_directory.get(rid)
+            #sets an iteration if there is more than one record and retrieves rid from page directory
+            for col in range(len(columns)):
+                if columns[col] is not None:
+                    if self.table.index.indices[col] is None:
+                        self.table.index.indices[col] = {} 
+                        # if the column is not indexed, we create an index for it
+
+                    idx = self.table.index.indices[col]
+                    old = idx.get(rec.columns[col])
+                    if old and rid in old:
+                        old.remove(rid)
+                        if not old: del idx[rec.columns[col]]
+                    idx.setdefault(columns[col], []).append(rid)
+                    # if the column is indexed, we update the index with the new value and remove the old value from the index
+
+                    rec.columns[col] = columns[col] #updates the record's column value to the new value in page directory
+
+                    schema_encoding += '1'
+                else: schema_encoding += '0'
+        return True
+        
+        
+        
 
     
     """
@@ -79,7 +156,16 @@ class Query:
     # Returns False if no record exists in the given range
     """
     def sum(self, start_range, end_range, aggregate_column_index):
-        pass
+        locations = self.table.index.locate_range(start_range, end_range, self.table.key)
+        if locations == []: return False
+        total = 0
+        #finds all the rids in range and sets a total to 0 for summation
+        for rid in locations:
+            rec = self.table.page_directory.get(rid)
+            if rec is None: continue
+            total += rec.columns[aggregate_column_index]
+            #iterates through each record and adds the value of the desired column to total
+        return total
 
     
     """
