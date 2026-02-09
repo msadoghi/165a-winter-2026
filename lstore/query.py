@@ -117,6 +117,12 @@ class Query:
             # Convert tuple to list
             columns_list = list(columns)
             
+            # Check if primary key already exists
+            primary_key = columns_list[self.table.key]
+            existing_rids = self.locate_rids(self.table.key, primary_key)
+            if existing_rids:
+                return False
+            
             # Insert base record into table and get RID
             rid = self.table.insert_base_record(columns_list)
             
