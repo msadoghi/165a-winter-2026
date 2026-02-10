@@ -249,6 +249,10 @@ class Query:
             
             # Convert tuple to list
             columns_list = list(columns)
+
+            # Disallow primary key updates - bug FIXED; ehsaan
+            if columns_list[self.table.key] is not None:
+                return False
             
             # Find matching RIDs
             rids = self.locate_rids(self.table.key, primary_key)
@@ -262,9 +266,6 @@ class Query:
                 return False
             old_user_columns = old_record[4:]
 
-            # Disallow primary key updates - bug FIXED; ehsaan
-            if columns_list[self.table.key] is not None:
-                return False
 
             # Build new user columns using provided updates
             new_user_columns = old_user_columns[:]
