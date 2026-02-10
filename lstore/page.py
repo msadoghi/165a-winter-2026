@@ -23,9 +23,10 @@ class Page:
         if idx >= self.num_records or idx < 0:
             return 0
         get_start = idx * RECORD_SIZE
-
         value = self.data[get_start:get_start + RECORD_SIZE]
         if len(value) != RECORD_SIZE:
+            return 0
+        if all(b==0 for b in value):
             return 0
 
         return int.from_bytes(value, signed=True)

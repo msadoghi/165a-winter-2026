@@ -70,8 +70,9 @@ class Query:
         base_rec = self.table.page_directory.get(rid)
         pr = base_rec.page_range
         current_rid = pr.read_base_indirection(base_rec.page_idx, base_rec.record_idx)
-        if current_rid == 0:
-            return base_rec.columns.copy()
+        #print('current rid:', current_rid)
+        if version == -1 or current_rid == 0:
+            return base_rec.columns.copy() #if version is -1 and there are no updates, return base columns
         #finds record in page directory and reads indirection to find latest tail record, if no tail record return base columns
         chain = []
         visited = set()
@@ -86,29 +87,29 @@ class Query:
             tpr = tail_rec.page_range
             current_rid = tpr.read_tail_indirection(tail_rec.page_idx, tail_rec.record_idx)
             #iterates through tail records to find the correct version chain; if no more tail records or if loop is detected, break
-        chain.append(base_rec)
-
-        index = 0 if version is None or version == -1 else abs(version) - 1
-        if index >= len(chain):
-            index = len(chain) - 1  
-            #gets the index for the version of the record needed
-        selected_rec = chain[index]
+        chain.append(base_rec) #chain is now ordered from latest to oldest version
+        chain_old = list(reversed(chain))
+        if version is None or version == -1:
+            index = len(chain_old) - 1
+        elif version <= 0:
+            index = len(chain_old) + version
+        else:
+             index = version
+        index = max(0, min(index, len(chain_old) - 1))  # Ensure index is within bounds
+        res_cols = chain_old[0].columns.copy()
+        for rec in chain_old[1:index + 1]:  # Merge updates from older tail records up to the selected version
+            for i, val in enumerate(rec.columns):
+                if val is not None:
+                    res_cols[i] = val
+        selected_rec = chain_old[index]
         
         if (version is None or version == -1):
             if hasattr(selected_rec, "schema") and selected_rec.schema:
                 if set(selected_rec.schema) == {'0'}:
                     return None
-        # if latest version was deleted, return None
-
-        res_cols = selected_rec.columns.copy()
-        for older_rec in reversed(chain[index + 1:]):  #merges older updates
-            for i, val in enumerate(older_rec.columns):
-                if val is not None:
-                    res_cols[i] = val
-
         return res_cols #returns the columns for the correct version of the record by merging updates from older tail records
 
-    def select(self, search_key, search_key_index, projected_columns_index, version=-1):
+    def select(self, search_key, search_key_index, projected_columns_index, version=None):
         if len(projected_columns_index) != self.table.num_columns: return False
         values = list() #list to hold the records with projected columns
         locations = self.table.index.locate(search_key_index, search_key)
@@ -163,7 +164,7 @@ class Query:
         for rid in location:
             base_rec = self.table.page_directory[rid]
             pr = base_rec.page_range
-            latest_cols = self.get_version_columns(rid, version=-1)
+            latest_cols = self.get_version_columns(rid, version=None)
             new_cols = latest_cols.copy()
             for col_idx, val in enumerate(columns):
                 if val is not None:
@@ -198,7 +199,7 @@ class Query:
     # Returns the summation of the given range upon success
     # Returns False if no record exists in the given range
     """
-    def sum(self, start_range, end_range, aggregate_column_index, version=-1):
+    def sum(self, start_range, end_range, aggregate_column_index, version=None):
         locations = self.table.index.locate_range(start_range, end_range, self.table.key)
         if not locations:
             return 0
