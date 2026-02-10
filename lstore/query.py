@@ -1,5 +1,7 @@
-from lstore.table import Table, Record
+import time
+from lstore.table import Table, Record, PageRange, RID_COLUMN, INDIRECTION_COLUMN, TIMESTAMP_COLUMN, SCHEMA_ENCODING_COLUMN
 from lstore.index import Index
+
 
 
 class Query:
@@ -11,6 +13,7 @@ class Query:
     """
     def __init__(self, table):
         self.table = table
+
 
     
     """
@@ -33,7 +36,25 @@ class Query:
             try: lst.remove(location[0])
             except ValueError: pass
             if not lst: del idx[val] #completely removes record from indices
-        self.table.page_directory[location[0]] = None #removes record from page directory
+        pr = rec.page_range
+        current_rid = pr.read_base_indirection(rec.page_idx, rec.record_idx)
+
+        while current_rid != 0:
+            tail_rec = self.table.page_directory.get(current_rid)
+            if tail_rec is None:
+                break
+
+            next_rid = tail_rec.page_range.read_tail_indirection(
+                tail_rec.page_idx,
+                tail_rec.record_idx
+            )
+
+            self.table.page_directory[current_rid] = None
+            current_rid = next_rid
+
+        # remove base record last
+        self.table.page_directory[location[0]] = None
+
         return True
         
         
@@ -73,25 +94,85 @@ class Query:
     # Returns False if record locked by TPL
     # Assume that select will never be called on a key that doesn't exist
     """
-    def select(self, search_key, search_key_index, projected_columns_index):
+    def get_latest_record(self, rid):
+        base_rec = self.table.page_directory.get(rid)
+
+        pr = base_rec.page_range
+        indirection = pr.read_base_indirection(base_rec.page_idx, base_rec.record_idx)
+
+        if indirection == 0:
+            return base_rec
+        else:
+            return self.table.page_directory.get(indirection)
+    
+    def get_version_columns(self, rid, version):
+        base_rec = self.table.page_directory.get(rid)
+        pr = base_rec.page_range
+
+        # Start at the latest version
+        current_rid = pr.read_base_indirection(base_rec.page_idx, base_rec.record_idx)
+        
+        # No tail? return base columns
+        if current_rid == 0:
+            return base_rec.columns.copy()
+
+        # Build chain: latest tail -> ... -> base
+        chain = []
+        visited = set()
+        while current_rid != 0:
+            if current_rid in visited:
+                break
+            visited.add(current_rid)
+
+            tail_rec = self.table.page_directory.get(current_rid)
+            if tail_rec is None:
+                break
+
+            chain.append(tail_rec)
+            tpr = tail_rec.page_range
+            current_rid = tpr.read_tail_indirection(tail_rec.page_idx, tail_rec.record_idx)
+
+        # Always include base at the end
+        chain.append(base_rec)
+
+        # chain[0] = latest tail, chain[-1] = base
+        # Determine which version to pick
+        index = 0 if version is None or version == -1 else abs(version) - 1
+        if index >= len(chain):
+            index = len(chain) - 1  # clamp to base if requested version too old
+
+        # Merge columns from oldest → selected version (so older None values don't overwrite)
+        selected_rec = chain[index]
+        res_cols = selected_rec.columns.copy()
+        for older_rec in reversed(chain[index + 1:]):  # merge older updates
+            for i, val in enumerate(older_rec.columns):
+                if val is not None:
+                    res_cols[i] = val
+
+        return res_cols
+
+    def select(self, search_key, search_key_index, projected_columns_index, version=-1):
         if len(projected_columns_index) != self.table.num_columns: return False
         values = list() #list to hold the records with projected columns
         locations = self.table.index.locate(search_key_index, search_key)
         if locations == []: return False #checks if locate function returns an empty list, if it does return False
 
         for rid in locations:
-            rec = self.table.page_directory.get(rid)
-            if rec is None: continue
-            projected_columns = []
+            columns = self.get_version_columns(rid, version)
             #sets an iteration if there is more than one record and retrieves rid from page directory
 
-            for i in range(len(rec.columns)):
-                if projected_columns_index[i] == 1: projected_columns.append(rec.columns[i])
-                else: projected_columns.append(None)
-                #appends desired columns' values to projected_columns list, if column is not desired appends None
+            projected_columns = [
+                columns[i] if projected_columns_index[i] == 1 else None
+                for i in range(len(columns))
+            ] #creates a new record with projected columns and adds to values
+        
+            rec_obj = self.table.page_directory.get(rid)
+            projected_rec = Record(rid, rec_obj.key, projected_columns)
+            projected_rec.page_range = rec_obj.page_range
+            projected_rec.page_idx = rec_obj.page_idx
+            projected_rec.record_idx = rec_obj.record_idx
 
-            projected_record = Record(rec.rid, rec.key, projected_columns)
-            values.append(projected_record) #creates a new record with projected columns and adds to values
+            values.append(projected_rec)
         return values
 
     
@@ -106,7 +187,11 @@ class Query:
     # Assume that select will never be called on a key that doesn't exist
     """
     def select_version(self, search_key, search_key_index, projected_columns_index, relative_version):
-        pass
+        
+        values = self.select(search_key, search_key_index, projected_columns_index, version=relative_version)
+        if not values:
+            return False
+        return values
 
     
     """
@@ -115,32 +200,50 @@ class Query:
     # Returns False if no records exist with given key or if the target record cannot be accessed due to 2PL locking
     """
     def update(self, primary_key, *columns):
-        schema_encoding = '' #schema is not being used for now
-        if len(columns) != self.table.num_columns: return False
+        schema_encoding = ''
+        if len(columns) != self.table.num_columns:
+            return False
+
         location = self.table.index.locate(self.table.key, primary_key)
-        if location == []: return False #checks if locate function returns an empty list, if it does return False
+        if not location:
+            return False
 
         for rid in location:
-            rec = self.table.page_directory.get(rid)
-            #sets an iteration if there is more than one record and retrieves rid from page directory
-            for col in range(len(columns)):
-                if columns[col] is not None:
-                    if self.table.index.indices[col] is None:
-                        self.table.index.indices[col] = {} 
-                        # if the column is not indexed, we create an index for it
+            base_rec = self.table.page_directory[rid]
+            pr = base_rec.page_range
 
-                    idx = self.table.index.indices[col]
-                    old = idx.get(rec.columns[col])
-                    if old and rid in old:
-                        old.remove(rid)
-                        if not old: del idx[rec.columns[col]]
-                    idx.setdefault(columns[col], []).append(rid)
-                    # if the column is indexed, we update the index with the new value and remove the old value from the index
+            latest_cols = self.get_version_columns(rid, version=-1)
+            new_cols = latest_cols.copy()
 
-                    rec.columns[col] = columns[col] #updates the record's column value to the new value in page directory
-
+            for col_idx, val in enumerate(columns):
+                if val is not None:
+                    new_cols[col_idx] = val
                     schema_encoding += '1'
-                else: schema_encoding += '0'
+                else:
+                    schema_encoding += '0'
+
+            # write tail record
+            tail_rid = pr.write_tail(
+                rid,
+                int(time.time()),
+                schema_encoding,
+                new_cols
+            )
+
+            # create tail record object
+            tail_page_idx = len(pr.tail_pages) - 1
+            tail_record_idx = pr.tail_pages[-1][RID_COLUMN].num_records - 1
+            tail_record = Record(tail_rid, primary_key, new_cols.copy())
+
+            tail_record.page_range = pr
+            tail_record.page_idx = tail_page_idx
+            tail_record.record_idx = tail_record_idx
+
+            self.table.page_directory[tail_rid] = tail_record
+
+            # update base indirection
+            pr.write_base_indirection(base_rec.page_idx, base_rec.record_idx, tail_rid)
+
         return True
         
         
@@ -155,16 +258,18 @@ class Query:
     # Returns the summation of the given range upon success
     # Returns False if no record exists in the given range
     """
-    def sum(self, start_range, end_range, aggregate_column_index):
+    def sum(self, start_range, end_range, aggregate_column_index, version=-1):
         locations = self.table.index.locate_range(start_range, end_range, self.table.key)
-        if locations == []: return False
+        if not locations:
+            return 0
+
         total = 0
-        #finds all the rids in range and sets a total to 0 for summation
         for rid in locations:
-            rec = self.table.page_directory.get(rid)
-            if rec is None: continue
-            total += rec.columns[aggregate_column_index]
-            #iterates through each record and adds the value of the desired column to total
+            cols = self.get_version_columns(rid, version)
+            if cols is None:
+                continue
+            total += cols[aggregate_column_index]
+
         return total
 
     
@@ -178,7 +283,7 @@ class Query:
     # Returns False if no record exists in the given range
     """
     def sum_version(self, start_range, end_range, aggregate_column_index, relative_version):
-        pass
+        return self.sum(start_range, end_range, aggregate_column_index, version=relative_version)
 
     
     """
@@ -197,3 +302,4 @@ class Query:
             u = self.update(key, *updated_columns)
             return u
         return False
+
