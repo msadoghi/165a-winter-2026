@@ -180,30 +180,25 @@ class PageRange:
         curr = self.tail_pages[tail_idx]
         record_idx = curr[RID_COLUMN].num_records
 
-        # 2. Assign a unique negative RID for the tail
         tail_rid = self.next_tail
         self.next_tail -= 1  # ensure uniqueness
 
-        # 3. Metadata
         curr[INDIRECTION_COLUMN].write(rid)        # always points to base RID
         curr[RID_COLUMN].write(tail_rid)               # tail record RID
         curr[TIMESTAMP_COLUMN].write(timestamp)
         curr[SCHEMA_ENCODING_COLUMN].write(int(sch_encode, 2) if sch_encode else 0)
 
-        # 4. Column values
         for i, val in enumerate(columns):
             if val is None:
                 val = 0  # optional: default for uninitialized columns
             col_index = 4 + i
             curr[col_index].write(val)
 
-        # 5. Update num_records for all pages in this tail page
         for col_page in curr:
             col_page.num_records += 1
 
         self.tail_qty += 1
 
-        # 6. Return the tail RID
         return tail_rid
 
     def read_record(self, page_idx, record_idx):
@@ -219,6 +214,7 @@ class PageRange:
             cols.append(val)
         return cols
 
+    #Indirection readers/writers to be able to navigate between base and tail records
     def read_base_indirection(self, page_idx, record_idx):
         return self.base_pages[page_idx][INDIRECTION_COLUMN].get(record_idx)
 

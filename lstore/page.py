@@ -21,7 +21,6 @@ class Page:
 
     def get(self, idx):
         if idx >= self.num_records or idx < 0:
-            #raise IndexError(f"Trying to read record {idx} but only {self.num_records} exist")
             return 0
         get_start = idx * RECORD_SIZE
 
