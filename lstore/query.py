@@ -40,13 +40,18 @@ class Query:
     def insert(self, *columns):
         schema_encoding = '0' * self.table.num_columns
         if len(columns) != self.table.num_columns: return False
+        key_col = self.table.key
+        key_val = columns[key_col]
+        if self.table.page_directory.get(key_val) is not None or self.table.page_directory.get(key_val) is not []:
+            existing = self.table.index.indices[key_col].get(key_val, [])
+            if existing:  # Key already exists!
+                return False
         try: new_rid = self.table.insert(list(columns)) #uses table insert for physical insertion
         except Exception as e:
             print("Insert failed:", e)
             return False #checks if insert fails, if it does return False
         
-        key_col = self.table.key
-        key_val = columns[key_col]
+        
         if self.table.index.indices[key_col] is None:
             self.table.index.indices[key_col] = {}
         # if the key column is not indexed, we create an index for it
@@ -159,6 +164,9 @@ class Query:
         schema_encoding = ''
         if len(columns) != self.table.num_columns:
             return False
+        key_col = self.table.key
+        if columns[key_col] is not None:
+            return False
         location = self.table.index.locate(self.table.key, primary_key)
         if not location:
             return []
@@ -189,6 +197,7 @@ class Query:
             tail_record.schema = schema_encoding
             self.table.page_directory[tail_rid] = tail_record
             pr.write_base_indirection(base_rec.page_idx, base_rec.record_idx, tail_rid)
+            
             #writes new tail record to page directory and updates base record's indirection to point to new tail record
         return True
         
@@ -247,4 +256,3 @@ class Query:
             u = self.update(key, *updated_columns)
             return u
         return False
-
