@@ -68,6 +68,8 @@ class Query:
     
     def get_version_columns(self, rid, version): #helper for versioning in select and update
         base_rec = self.table.page_directory.get(rid)
+        if base_rec is None:
+            return None
         pr = base_rec.page_range
         current_rid = pr.read_base_indirection(base_rec.page_idx, base_rec.record_idx)
         #print('current rid:', current_rid)
