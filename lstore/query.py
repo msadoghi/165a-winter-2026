@@ -25,7 +25,7 @@ class Query:
     def delete(self, primary_key):
         location = self.table.index.locate(self.table.key, primary_key)
         if not location:
-            return False #checks if record exists
+            return [] #checks if record exists
         self.update(primary_key, *([None] * self.table.num_columns)) # append tombstone tail record
         return True
             
@@ -89,7 +89,7 @@ class Query:
             #iterates through tail records to find the correct version chain; if no more tail records or if loop is detected, break
         chain.append(base_rec) #chain is now ordered from latest to oldest version
         chain_old = list(reversed(chain))
-        if version is None or version == -1:
+        if version is None:
             index = len(chain_old) - 1
         elif version <= 0:
             index = len(chain_old) + version
@@ -103,7 +103,7 @@ class Query:
                     res_cols[i] = val
         selected_rec = chain_old[index]
         
-        if (version is None or version == -1):
+        if (version is None):
             if hasattr(selected_rec, "schema") and selected_rec.schema:
                 if set(selected_rec.schema) == {'0'}:
                     return None
@@ -114,7 +114,7 @@ class Query:
         values = list() #list to hold the records with projected columns
         locations = self.table.index.locate(search_key_index, search_key)
         if locations == []: 
-            return False #checks if locate function returns an empty list, if it does return False
+            return [] #checks if locate function returns an empty list, if it does return False
 
         for rid in locations: #sets an iteration if there is more than one record and retrieves rid from page directory
             columns = self.get_version_columns(rid, version)
@@ -144,7 +144,7 @@ class Query:
     def select_version(self, search_key, search_key_index, projected_columns_index, relative_version): 
         values = self.select(search_key, search_key_index, projected_columns_index, version=relative_version)
         if not values:
-            return False
+            return []
         return values
 
     
@@ -159,7 +159,7 @@ class Query:
             return False
         location = self.table.index.locate(self.table.key, primary_key)
         if not location:
-            return False
+            return []
         #checks to ensure that the number of columns is correct and that the record exists, if not return False
         for rid in location:
             base_rec = self.table.page_directory[rid]
@@ -225,7 +225,7 @@ class Query:
     def sum_version(self, start_range, end_range, aggregate_column_index, relative_version):
         total = self.sum(start_range, end_range, aggregate_column_index, version=relative_version)
         if not total:
-            return False
+            return []
         return total
 
     
