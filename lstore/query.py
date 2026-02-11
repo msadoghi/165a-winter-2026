@@ -42,7 +42,7 @@ class Query:
         if len(columns) != self.table.num_columns: return False
         key_col = self.table.key
         key_val = columns[key_col]
-        if self.table.page_directory.get(key_val) is not None or self.table.page_directory.get(key_val) is not []:
+        if self.table.index.indices[key_col] is not None or self.table.index.indices[key_col] is not []:
             existing = self.table.index.indices[key_col].get(key_val, [])
             if existing:  # Key already exists!
                 return False
