@@ -230,6 +230,126 @@ class Query:
         except Exception:
             return False
 
+    
+    def select_range(self, start_range, end_range, column_index, projected_columns_index):
+        if len(projected_columns_index) != self.table.num_columns:
+            return False
+
+        try:
+            # get rids in range
+            rids = self.locate_rids_range(column_index, start_range, end_range)
+
+            if not rids:
+                return []
+
+            records = []
+
+            for rid in rids:
+                record_data = self.table.read_record(rid)
+                if record_data is None:
+                    continue
+
+                user_columns = record_data[4:]
+
+                projected = []
+                for i, flag in enumerate(projected_columns_index):
+                    if flag == 1:
+                        projected.append(user_columns[i])
+                    else:
+                        projected.append(None)
+
+                primary_key = user_columns[self.table.key]
+                records.append(Record(rid, primary_key, projected))
+
+            return records
+
+        except Exception:
+            return False
+
+    def count_range(self, start_range, end_range, column_index):
+        try:
+            #get rids in range
+            rids = self.locate_rids_range(column_index, start_range, end_range)
+            if not rids:
+                return 0
+            return len(rids)
+        except Exception:
+            return False
+
+    def min(self, start_range, end_range, column_index):
+        try:
+            #get rids in range
+            rids = self.locate_rids_range(self.table.key, start_range, end_range)
+            if not rids:
+                return False
+
+            min_value = None
+
+            for rid in rids:
+                record_data = self.table.read_record(rid)
+                if record_data is None:
+                    continue
+
+                value = record_data[4 + column_index]
+
+                if min_value is None or value < min_value:
+                    min_value = value
+
+            return min_value
+
+        except Exception:
+            return False
+
+    def max(self, start_range, end_range, column_index):
+        try:
+            #get rids in range
+            rids = self.locate_rids_range(self.table.key, start_range, end_range)
+            if not rids:
+                return False
+
+            max_value = None
+
+            for rid in rids:
+                record_data = self.table.read_record(rid)
+                if record_data is None:
+                    continue
+
+                value = record_data[4 + column_index]
+
+                if max_value is None or value > max_value:
+                    max_value = value
+
+            return max_value
+
+        except Exception:
+            return False
+
+    def avg(self, start_range, end_range, column_index):
+        try:
+            #get rids in range
+            rids = self.locate_rids_range(self.table.key, start_range, end_range)
+            if not rids:
+                return False
+
+            total = 0
+            count = 0
+
+            for rid in rids:
+                record_data = self.table.read_record(rid)
+                if record_data is None:
+                    continue
+
+                total += record_data[4 + column_index]
+                count += 1
+
+            if count == 0:
+                return False
+
+            return total // count
+
+        except Exception:
+            return False
+
 
     
     """
@@ -374,7 +494,11 @@ class Query:
     # Returns False if no record matches key or if target record is locked by 2PL.
     """
     def increment(self, key, column):
-        r = self.select(key, self.table.key, [1] * self.table.num_columns)[0]
+        records = self.select(key, self.table.key, [1] * self.table.num_columns)
+        if not records:
+            return False # protection added -- Ehsaan done here
+
+        r = records[0]
         if r is not False:
             updated_columns = [None] * self.table.num_columns
             updated_columns[column] = r.columns[column] + 1
