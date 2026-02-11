@@ -1,21 +1,20 @@
 from lstore.index import Index
+import time
 from lstore.page import Page
-from time import time
 
 INDIRECTION_COLUMN = 0
 RID_COLUMN = 1
 TIMESTAMP_COLUMN = 2
 SCHEMA_ENCODING_COLUMN = 3
-PAGE_COUNT = 16
+PAGE_COUNT = 50
 
 
 class Record:
 
-    def __init__(self, rid, key, columns, schema=None):
+    def __init__(self, rid, key, columns):
         self.rid = rid
         self.key = key
         self.columns = columns
-        self.schema = schema
 
 class Table:
 
@@ -56,7 +55,7 @@ class Table:
         key_val = columns[self.key]
 
         # create record object
-        rec = Record(rid, key_val, columns, schema='0' * self.num_columns)  # initial schema encoding is all 0s
+        rec = Record(rid, key_val, columns)
 
         # IMPORTANT: attach physical location info
         rec.page_range = page_range
@@ -93,7 +92,7 @@ class Table:
     def __merge(self):
         print("merge is happening")
         pass
- 
+
 class PageRange:
     
     def __init__(self, num_columns):
