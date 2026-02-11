@@ -11,10 +11,11 @@ PAGE_COUNT = 50
 
 class Record:
 
-    def __init__(self, rid, key, columns):
+    def __init__(self, rid, key, columns, schema=None):
         self.rid = rid
         self.key = key
         self.columns = columns
+        self.schema = schema
 
 class Table:
 
@@ -55,7 +56,7 @@ class Table:
         key_val = columns[self.key]
 
         # create record object
-        rec = Record(rid, key_val, columns)
+        rec = Record(rid, key_val, columns, schema='0' * self.num_columns)  # initial schema encoding is all 0s
 
         # IMPORTANT: attach physical location info
         rec.page_range = page_range

@@ -13,21 +13,13 @@ class Index:
         self.indices[table.key] = {}
 
     def locate(self, column, value):
-        # returns the location of all records with the given value on column "column"
-        # if self.indices[column] is not None means it's been indexed
         if self.indices[column] is not None:
-            # return value of column from index
             return self.indices[column].get(value, [])
         else:
-            # No index exists - need to scan all records
             matching_rids = []
-            
             for rid, record in self.table.page_directory.items():
                 # Only check base records (tail records shouldn't be in locate results)
                 if hasattr(record, 'page_range') and record.page_range:
-                    # This is a base record
-                    # For locate, we should check the base record value
-                    # (locate finds records by their original key/indexed value)
                     columns = record.columns
                     if column < len(columns) and columns[column] == value:
                         matching_rids.append(rid)
