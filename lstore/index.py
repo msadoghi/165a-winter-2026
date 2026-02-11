@@ -16,10 +16,23 @@ class Index:
         # returns the location of all records with the given value on column "column"
         # if self.indices[column] is not None means it's been indexed
         if self.indices[column] is not None:
-            # return value of column
+            # return value of column from index
             return self.indices[column].get(value, [])
         else:
-            return []
+            # No index exists - need to scan all records
+            matching_rids = []
+            
+            for rid, record in self.table.page_directory.items():
+                # Only check base records (tail records shouldn't be in locate results)
+                if hasattr(record, 'page_range') and record.page_range:
+                    # This is a base record
+                    # For locate, we should check the base record value
+                    # (locate finds records by their original key/indexed value)
+                    columns = record.columns
+                    if column < len(columns) and columns[column] == value:
+                        matching_rids.append(rid)
+            
+        return matching_rids
 
     def locate_range(self, begin, end, column):
         # Returns the RIDs of all records with values in column "column" between "begin" and "end"
