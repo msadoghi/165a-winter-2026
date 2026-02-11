@@ -1,6 +1,9 @@
 """
-A data strucutre holding indices for various columns of a table. Key column should be indexd by default, other columns can be indexed through this object. Indices are usually B-Trees, but other data structures can be used as well.
+A data strucutre holding indices for various columns of a table. 
+Key column should be indexd by default, other columns can be indexed through this object. 
+Indices are usually B-Trees, but other data structures can be used as well.
 """
+# Barah's edited version
 
 import bisect
 class Index:
@@ -54,12 +57,13 @@ class Index:
     # optional: Create index on specific column
     """
 
-    def create_index(self, column_number):
-        pass
+        sorted_keys = self.sorted_keys_tracker[column]
+        # Binary search for start and end positions
+        start = bisect.bisect_left(sorted_keys, begin)
+        end= bisect.bisect_right(sorted_keys, end)
+        result = []
 
-    """
-    # optional: Drop index of specific column
-    """
+        for value in sorted_keys[start:end]:
+          result += self.indices[column][value]
 
-    def drop_index(self, column_number):
-        pass
+        return result

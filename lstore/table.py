@@ -1,12 +1,12 @@
 from lstore.index import Index
-import time
 from lstore.page import Page
+from time import time
 
 INDIRECTION_COLUMN = 0
 RID_COLUMN = 1
 TIMESTAMP_COLUMN = 2
 SCHEMA_ENCODING_COLUMN = 3
-PAGE_COUNT = 50
+PAGE_COUNT = 16
 
 
 class Record:
@@ -92,7 +92,7 @@ class Table:
     def __merge(self):
         print("merge is happening")
         pass
-
+ 
 class PageRange:
     
     def __init__(self, num_columns):
